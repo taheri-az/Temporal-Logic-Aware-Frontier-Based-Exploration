@@ -5,8 +5,8 @@ Code for the paper **[Temporal-Logic-Aware Frontier-Based Exploration](https://a
 ---
 
 <p align="center">
-  <img src="explore.gif" alt="Grid exploration" width="40%" align="middle">
-  <img src="explore_graph.gif" alt="Graph exploration (large floor)" width="48%" align="middle">
+  <img src="explore.gif" alt="Grid exploration" width="33%" align="middle">
+  <img src="explore_graph.gif" alt="Graph exploration (large floor)" width="65%" align="middle">
 </p>
 
 ---
