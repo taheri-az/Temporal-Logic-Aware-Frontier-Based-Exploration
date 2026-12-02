@@ -1,177 +1,99 @@
+"""python main.py [--env grid|house|office] [--size BxC] [--seed S] [--ignore-commit] [--no-video]
+--ignore-commit: ablation, Alg. 1 with S_c = {} (Fig. 6).
+"""
+import argparse
+import math
 import os
-import subprocess
-from Helper import *
-from config import (
-    N, M, H,
-    ALPHA1, ALPHA2, ALPHA3,
-    FORMULA_STR, ACCEPTING_STATES, TRASH_STATE,
-    INITIAL_PHYSICAL_STATE, NODE_LABELS, PROP_COLOR_ROLE,
-)
-from explore_visual import generate_enhanced_grid_environment
 
-# ── Grid / graph ──────────────────────────────────────────────────────────────
-n, m, h                = N, M, H
-alpha1, alpha2, alpha3 = ALPHA1, ALPHA2, ALPHA3
-trash_state            = TRASH_STATE
+import config as C
+from explorer import Task, explore, PAPER
+from graph_env import grid_to_graph, make_sensor
+from layout_graph import load_layout, layout_to_graph, grid_map_to_layout
+from building_gen import make_office
+from random_env import make_environment
+import explore_visual as V
 
-grid                     = create_grid(n, m)
-nodes, edges, adj_matrix = create_graph(n, m)
-X_size                   = n * m
 
-# ── DFA from LTL formula ──────────────────────────────────────────────────────
-dfa_transitions, initial_state, trash_states_set = \
-    extract_dfa_transitions_with_trash_expanded(FORMULA_STR)
-atomic_props = extract_atomic_props_from_dfa(dfa_transitions)
-pruned_dfa_transitions = prune_dfa_transitions_single_ap_only(
-    dfa_transitions, atomic_props
-)
-accepting_states = ACCEPTING_STATES
+def build_env(env, size='3x12', seed=0):
+    if env == 'grid':
+        G = grid_to_graph(C.N, C.M)
+        labels = {int(k): set(v) for k, v in C.NODE_LABELS.items()}
+        return G, labels, C.INITIAL_PHYSICAL_STATE, C.H, None
+    if env == 'gridgraph':
+        layout = grid_map_to_layout(C.N, C.M, C.NODE_LABELS, C.INITIAL_PHYSICAL_STATE)
+        G, labels, meta = layout_to_graph(layout, **C.GRIDGRAPH, object_nodes='nearest')
+        x0 = min(G.nodes, key=lambda v: math.dist(G.nodes[v]['pos'], layout['start']))
+        return G, labels, x0, C.H, meta
+    if env == 'house':
+        layout = load_layout(C.HOUSE_LAYOUT)
+        G, labels, meta = layout_to_graph(layout, **C.HOUSE_GRAPH, object_nodes='nearest')
+    elif env == 'random':                              # --size W x H in metres, e.g. 30x20
+        W, H = map(float, size.split('x'))
+        layout = make_environment(W, H, seed)
+        G, labels, meta = layout_to_graph(layout, **dict(C.HOUSE_GRAPH, keep_largest=True), object_nodes='nearest')
+    else:
+        b, c = map(int, size.split('x'))
+        layout = make_office(b, c, seed)
+        G, labels, meta = layout_to_graph(layout, **dict(C.HOUSE_GRAPH, keep_largest=True), object_nodes='nearest')
+    x0 = min(G.nodes, key=lambda v: math.dist(G.nodes[v]['pos'], layout['start']))
+    return G, labels, x0, C.HOUSE_H, meta
 
-dfa_states = set()
-for s1, _, s2 in dfa_transitions:
-    dfa_states.update([s1, s2])
 
-# ── Label maps ────────────────────────────────────────────────────────────────
-node_labels_t = {k: set(v) for k, v in NODE_LABELS.items()}
-for node in nodes.flatten():
-    node = int(node)
-    if node not in node_labels_t:
-        node_labels_t[node] = set()
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--env', default=C.ENV, choices=['grid', 'gridgraph', 'house', 'office', 'random'])
+    ap.add_argument('--size', default='3x12', help='office: blocks x rooms per row')
+    ap.add_argument('--seed', type=int, default=0, help='office: layout seed')
+    ap.add_argument('--ignore-commit', action='store_true')
+    ap.add_argument('--no-video', action='store_true')
+    args = ap.parse_args()
 
-node_labels = {int(node): set() for node in nodes.flatten()}
+    G, labels, x0, h, meta = build_env(args.env, args.size, args.seed)
+    sensor = (make_sensor(G, 'hops', h=h) if args.env == 'grid' else
+              make_sensor(G, C.GRAPH_SENSING['mode'], h=h, r=C.GRAPH_SENSING['r']))
+    task = Task(C.FORMULA_STR, C.ACCEPTING_STATES, C.TRASH_STATE)
+    if args.ignore_commit:
+        task.commit_states = []
+    print(f'env={args.env}  |X|={G.number_of_nodes()}  sensing: {sensor.label}  start={x0}')
+    print('DFA distances to accepting:', {q: task.dfa_distances[q] for q in task.dfa_states})
+    print('commit states:', task.commit_states)
 
-# ── Initial product automaton (all cells unknown) ─────────────────────────────
-product_graph, transitions, product_nodes, PR_adj_matrix = \
-    generate_product_automaton22(nodes, edges, dfa_states, dfa_transitions, node_labels, atomic_props)
+    r = explore(G, labels, x0, task, h, C.ALPHA1, C.ALPHA2, C.ALPHA3, opts=PAPER, record=True,
+                tie_seed=C.TIE_SEED, sensor=sensor)
 
-# ── DFA distances & commit states ─────────────────────────────────────────────
-dfa_distances = compute_dfa_distances_to_accepting(
-    dfa_states, pruned_dfa_transitions, accepting_states
-)
-print("DFA distances to accepting state:")
-for state in dfa_states:
-    print(f"  State {state}: {dfa_distances.get(state, float('inf'))}")
+    for d in r['decisions']:
+        if d['kind'] == 'frontier':
+            print(f"  at {d['at']:>4} (q={d['q']}): frontier {d['target']:>4}  V={d['V']:8.2f}  "
+                  f"planned q={d['q_planned']}{'  COMMIT' if d['commit'] else ''}   "
+                  f"[{d['n_valid']} valid frontiers, {d['n_commit_only']} end in a commit state]")
+        else:
+            print(f"  at {d['at']:>4} (q={d['q']}): accepting path found -> {d['target']}")
+    print(f"\nstatus={r['status']}  steps={r['steps']}  total weight W={r['cost']:.2f}  "
+          f"final DFA state={r['final_q']}  commit while exploring={r['commit_while_exploring']}")
+    print('trajectory:', r['traj'])
 
-commit_states = compute_commit_states(FORMULA_STR, dot_file="large_product", fmt="pdf")
-commit_states = [s for s in commit_states if s not in trash_states_set]
-commit_states = [str(s) for s in commit_states]
-print("commit_states", commit_states)
+    if not args.no_video:
+        os.makedirs('results', exist_ok=True)
+        name = args.env if args.env != 'office' else f'office{args.size}_s{args.seed}'
+        if args.env == 'gridgraph':
+            name = 'grid 20x20 map as a graph'
+        tag = (args.env if args.env == 'gridgraph' else name) + ('_nocommit' if args.ignore_commit else '')
+        how = 'commit states ignored (ablation)' if args.ignore_commit else 'TL-aware frontier exploration'
+        title = f"{name}: {how}   |X| = {G.number_of_nodes()},  sensing: {sensor.label}"
+        grid = args.env == 'grid'
+        big = G.number_of_nodes() > 3000
+        V.animate(G, labels, r, f'results/explore_{tag}.gif', meta=meta, task=task, h=h, grid=grid, title=title,
+                  dpi=60 if big else 90, max_frames=150 if big else 200, sensor=sensor)
+        V.animate(G, labels, r, f'results/explore_{tag}.mp4', meta=meta, task=task, h=h, grid=grid,
+                  title=title, dpi=110 if big else 120, max_frames=300, width=12 if big else 7.5, fps=5,
+                  sensor=sensor)
+        n = len(r['hist']) - 1
+        k = 4 if (meta and G.number_of_nodes() > 600) else 5
+        steps = sorted({round(i * n / (k - 1)) for i in range(k)})
+        V.snapshots(G, labels, r, f'results/snapshots_{tag}.png', steps=steps, meta=meta, task=task,
+                    h=h, grid=grid, title=title, sensor=sensor)
+        print(f'saved results/explore_{tag}.gif, .mp4 and results/snapshots_{tag}.png')
 
-# ── Exploration loop ──────────────────────────────────────────────────────────
-current_physical_state = INITIAL_PHYSICAL_STATE
-current_dfa_state      = initial_state
-visited            = set()
-full_traj          = []
-full_physical_traj = [current_physical_state]
 
-while True:
-    print(f"\nCurrent state: ({current_physical_state}, {current_dfa_state})")
-
-    # Step 1: reveal cells within sensor range
-    h_neighbors = get_states_within_h_distance(m, n, current_physical_state, h)
-    for node in h_neighbors:
-        node_labels[node] = node_labels_t.get(node, set())
-        visited.add(node)
-
-    # Step 2: rebuild product automaton with updated labels
-    product_graph, transitions, product_nodes, PR_adj_matrix = \
-        generate_product_automaton22(nodes, edges, dfa_states, dfa_transitions, node_labels, atomic_props)
-
-    # Step 3: check if accepting path is already reachable
-    current_product_state = (current_physical_state, current_dfa_state)
-    accepting_path = find_shortest_path_to_accepting(
-        current_product_state, accepting_states, transitions
-    )
-    if accepting_path:
-        print("Accepting path found! Executing...")
-        for state in accepting_path[1:]:
-            current_physical_state, current_dfa_state = state
-            full_traj.append(state)
-            full_physical_traj.append(int(current_physical_state))
-            print(" →", state)
-        break
-
-    # Step 4: detect frontiers
-    unknown   = set(range(n * m)) - visited
-    frontiers = detect_frontiers_e(n, m, visited, unknown)
-    if not frontiers:
-        print("No frontiers left, and no satisfying path found.")
-        break
-
-    # Step 5: score frontiers
-    I_x_dict = {
-        x: len(set(get_states_within_h_distance(m, n, x, h)) - visited)
-        for x in frontiers
-    }
-    weights, best_paths = {}, {}
-    for x in frontiers:
-        w, sp = compute_frontier_value(
-            x=x,
-            product_graph=product_graph,
-            start_cell=current_physical_state,
-            start_dfa_state=current_dfa_state,
-            accepting_states=accepting_states,
-            commit_states=commit_states,
-            trash_state=trash_state,
-            delta_phi=delta_phi,
-            I_x=I_x_dict[x],
-            X_size=X_size,
-            dfa_distance=dfa_distances,
-            alpha1=alpha1,
-            alpha2=alpha2,
-            alpha3=alpha3,
-        )
-        weights[x]    = w
-        best_paths[x] = sp
-
-    valid_frontiers = [x for x in frontiers if best_paths[x] is not None]
-    if not valid_frontiers:
-        print("No reachable frontiers left, stopping exploration.")
-        break
-
-    best_frontier = max(valid_frontiers, key=lambda x: weights[x])
-    path = [s for (s, q) in best_paths[best_frontier]]
-
-    if current_dfa_state in accepting_states:
-        break
-
-    # Step 6: execute path and update DFA state
-    for step in path[1:]:
-        label = node_labels.get(step, set())
-        current_dfa_state      = get_next_dfa_state(current_dfa_state, label, dfa_transitions, atomic_props)
-        current_physical_state = step
-        for node in get_states_within_h_distance(m, n, current_physical_state, h):
-            node_labels[node] = node_labels_t.get(node, set())
-            visited.add(node)
-        full_traj.append((step, current_dfa_state))
-        full_physical_traj.append(step)
-
-print("\nFinal physical trajectory:")
-print(full_physical_traj)
-
-# ── Visualization ─────────────────────────────────────────────────────────────
-role_to_cells = {role: [] for role in ('r1', 'r2', 'r3', 'r4', 'r5')}
-for cell, props in NODE_LABELS.items():
-    for prop in props:
-        role = PROP_COLOR_ROLE.get(prop)
-        if role:
-            role_to_cells[role].append(cell)
-
-generate_enhanced_grid_environment(
-    n, m,
-    [], [], [], [], [],                              # no belief states
-    role_to_cells['r1'], role_to_cells['r2'],
-    role_to_cells['r3'], role_to_cells['r4'],
-    role_to_cells['r5'],
-    [], [], [], [], [],                              # no belief probabilities
-    [1], [1], [1], [1], [1],                         # true-label placeholders
-    full_physical_traj,
-    second_trajectory=None,
-    cell_text=None,
-    interval=200,
-    h1=h,
-)
-
-video_path = os.path.abspath("explore.mp4")
-print(f"\nPlaying {video_path}")
-subprocess.Popen(["xdg-open", video_path])
+if __name__ == '__main__':
+    main()

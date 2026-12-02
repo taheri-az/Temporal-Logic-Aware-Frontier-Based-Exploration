@@ -1,7 +1,29 @@
+# ── Environment ───────────────────────────────────────────────────────────────
+# 'grid' (N x M grid), 'house' (HOUSE_LAYOUT) or 'gridgraph' (grid map as a sampled graph)
+ENV = 'grid'
+
 # ── Grid ──────────────────────────────────────────────────────────────────────
 N = 20
 M = 20
-H = 3                   # sensor range (Manhattan distance)
+H = 3                   # sensor range h (Manhattan distance)
+
+# ── House (layout -> graph) ───────────────────────────────────────────────────
+HOUSE_LAYOUT = 'layouts/house.json'
+HOUSE_H      = 4        # sensing range in hops (mode 'hops' only)
+HOUSE_GRAPH  = dict(d_min=0.7, radius=1.2, clearance=0.25, door_offset=0.35,
+                    stay_weight=1.0, seed=0)   # metres
+
+# ── Sensing on graphs ─────────────────────────────────────────────────────────
+# mode: 'path' (walking distance r, m), 'euclid' (straight line) or 'hops' (N_x^h)
+# keep r >= radius
+GRAPH_SENSING = dict(mode='path', r=3.0)
+
+# ── Grid map as a sampled graph ('gridgraph') ─────────────────────────────────
+GRIDGRAPH = dict(d_min=0.7, radius=1.2, clearance=0.2, stay_weight=1.0, seed=29)  # seed 29: Fig. 5
+
+# ── Tie-breaking ──────────────────────────────────────────────────────────────
+# seed for ties in V(x); 24 gives Fig. 5
+TIE_SEED = 24
 
 # ── Algorithm weights ─────────────────────────────────────────────────────────
 ALPHA1 = 1
@@ -17,7 +39,7 @@ TRASH_STATE      = 'Trash'
 # ── Robot initial state ───────────────────────────────────────────────────────
 INITIAL_PHYSICAL_STATE = 0
 
-# ── Map: cell id → set of atomic propositions ─────────────────────────────────
+# ── Grid map: node id → set of atomic propositions ─────────────────────────────────
 # 'd' = lower-level (one-way) region, 'p' = person, 's' = safe exit
 # Grid is N×M (20×20), cells numbered 0–399 in row-major order.
 # Cells not listed here have no propositions (empty set).
@@ -49,12 +71,4 @@ NODE_LABELS = {
    395: {'d'}, 396: {'d'}, 397: {'d'}, 398: {'d'}, 399: {'d'},
 }
 
-# ── Visualization: proposition → color role ───────────────────────────────────
-# 'r1' = blue   — safe exit
-# 'r2' = green  — person
-# 'r4' = yellow — lower-level region
-PROP_COLOR_ROLE = {
-    's': 'r1',
-    'p': 'r2',
-    'd': 'r4',
-}
+# Visualization colours per proposition: explore_visual.PROP_STYLE

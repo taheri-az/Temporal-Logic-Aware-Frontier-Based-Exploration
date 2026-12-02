@@ -1,0 +1,28 @@
+{
+  "description": "18 m x 12 m single-storey house. Den and garage are sunken (one-way, label d). Den: person visible from its door, no exit (trap). Garage: person + exterior exit, both visible from the garage door.",
+  "rooms": [
+    {"name": "bedroom",  "polygon": [[0,7],[6,7],[6,12],[0,12]],                         "props": []},
+    {"name": "den",      "polygon": [[0,0],[6,0],[6,7],[0,7]],                           "props": ["d"]},
+    {"name": "hallway",  "polygon": [[6,0],[8,0],[8,5],[18,5],[18,7],[8,7],[8,12],[6,12]], "props": [], "label_at": [12.5, 6.3]},
+    {"name": "kitchen",  "polygon": [[8,7],[13,7],[13,12],[8,12]],                       "props": []},
+    {"name": "living",   "polygon": [[13,7],[18,7],[18,12],[13,12]],                     "props": []},
+    {"name": "bathroom", "polygon": [[8,0],[13,0],[13,5],[8,5]],                         "props": []},
+    {"name": "garage",   "polygon": [[13,0],[18,0],[18,5],[13,5]],                       "props": ["d"]}
+  ],
+  "doors": [
+    {"name": "bedroom-hall", "segment": [[6,9],[6,10]]},
+    {"name": "den-hall",     "segment": [[6,2.5],[6,3.5]]},
+    {"name": "kitchen-hall", "segment": [[10,7],[11,7]]},
+    {"name": "living-hall",  "segment": [[15,7],[16,7]]},
+    {"name": "kitchen-living","segment": [[13,9],[13,10]]},
+    {"name": "bath-hall",    "segment": [[10,5],[11,5]]},
+    {"name": "garage-hall",  "segment": [[15,5],[16,5]]}
+  ],
+  "regions": [],
+  "objects": [
+    {"name": "person_den",    "at": [4.3, 2.2], "props": ["p"]},
+    {"name": "person_garage", "at": [15.0, 4.5], "props": ["p"]},
+    {"name": "exit_garage",   "at": [16.1, 4.5], "props": ["s"]}
+  ],
+  "start": [7.0, 0.8]
+}

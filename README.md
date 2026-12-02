@@ -4,7 +4,10 @@ Code for the paper **[Temporal-Logic-Aware Frontier-Based Exploration](https://a
 
 ---
 
-![Exploration demo](explore.gif)
+<p align="center">
+  <img src="explore.gif" alt="Grid exploration" width="40%" align="middle">
+  <img src="explore_graph.gif" alt="Graph exploration (large floor)" width="48%" align="middle">
+</p>
 
 ---
 
@@ -42,7 +45,14 @@ Paths to frontiers are planned over the **product automaton (TS × DFA)**, not j
 ├── config.py          # All parameters, map definition, and task formula
 ├── main.py            # Entry point
 ├── Helper.py          # Core algorithms (DFA, product automaton, commit states, frontiers)
-└── explore_visual.py  # Animation generator (saves explore.mp4)
+├── explorer.py        # The exploration algorithm on any graph
+├── graph_env.py       # Environment as a graph: sensing, frontiers
+├── layout_graph.py    # Layout (rooms, doors, objects) -> roadmap graph + labels
+├── world.py           # Hidden world revealed by sensing
+├── layouts/house.json # Example house layout
+├── app.py             # TL Explorer desktop app (with scenario.py, app_render.py, task_maps.py)
+├── random_env.py, random_house.py, benchmark_maps.py, building_gen.py  # Map generators
+└── explore_visual.py  # Animation generator (GIF / MP4 / snapshots in results/)
 ```
 
 ---
@@ -56,7 +66,7 @@ conda install -c conda-forge spot
 
 **Python packages:**
 ```bash
-pip install numpy networkx matplotlib graphviz
+pip install numpy scipy networkx matplotlib graphviz
 ```
 
 **ffmpeg** (for video export):
@@ -70,10 +80,13 @@ brew install ffmpeg       # macOS
 ## Quick start
 
 ```bash
-python main.py
+python main.py                   # 20x20 grid
+python main.py --env house       # house layout as a graph
+python main.py --ignore-commit   # ablation: no commit states
+python app.py                    # desktop app
 ```
 
-This translates the scLTL formula to a DFA, runs the TL-aware frontier exploration, prints the satisfying trajectory, and saves `explore.mp4`.
+This translates the scLTL formula to a DFA, runs the TL-aware frontier exploration, prints the satisfying trajectory, and saves the GIF, MP4 and snapshots in `results/`.
 
 ---
 
@@ -81,8 +94,9 @@ This translates the scLTL formula to a DFA, runs the TL-aware frontier explorati
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
+| `ENV` | `'grid'` | `'grid'` or `'house'` |
 | `N`, `M` | `20`, `20` | Grid dimensions |
-| `H` | `3` | Sensor range (Manhattan distance) |
+| `H` | `3` | Sensor range in hops (Manhattan distance on the grid) |
 | `FORMULA_STR` | see file | scLTL task specification |
 | `ALPHA1` | `1` | Weight for information gain |
 | `ALPHA2` | `20` | Weight for task progress |

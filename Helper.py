@@ -1,89 +1,14 @@
+"""
+scLTL -> DFA, commit states (Def. 6-7), Delta_phi, product automaton (Def. 8), V(x) (Eq. 3).
+"""
 import spot
 import buddy
 from graphviz import Digraph
 from itertools import product
 import re
 import networkx as nx
-import numpy as np
 from collections import deque
-import math
 
-def create_grid(n, m):
-    grid = np.zeros((n, m), dtype=int)
-    return grid
-
-# Function to create the graph representation of the grid
-def create_graph(n, m):
-    num_nodes = n * m
-    nodes = np.arange(num_nodes).reshape(n, m)
-    edges = []
-
-    # Add horizontal edges
-    for i in range(n):
-        for j in range(m-1):
-            edges.append((nodes[i][j], nodes[i][j+1]))
-            edges.append((nodes[i][j+1], nodes[i][j]))
-
-    # Add vertical edges
-    for j in range(m):
-        for i in range(n-1):
-            edges.append((nodes[i][j], nodes[i+1][j]))
-            edges.append((nodes[i+1][j], nodes[i][j]))
-
-    # Add stay action
-    for i in range(n):
-        for j in range(m):
-            edges.append((nodes[i][j], nodes[i][j]))
-
-    # Create the adjacency matrix
-    adj_matrix = np.zeros((num_nodes, num_nodes), dtype=int)
-    for edge in edges:
-        adj_matrix[edge[0], edge[1]] = 1
-        adj_matrix[edge[1], edge[0]] = 1
-
-    return nodes, edges, adj_matrix
-
-
-
-def get_states_within_h_distance(m, n, current_state, h):
-    # Function to convert state number to row and column
-    def state_to_row_col(state):
-        return divmod(state, n)
-
-    # Function to convert row and column to state number
-    def row_col_to_state(row, col):
-        if 0 <= row < m and 0 <= col < n:
-            return row * n + col
-        return None
-
-    # Function to get all adjacent states of a given state
-    def get_adjacent_states(state):
-        row, col = state_to_row_col(state)
-        adjacent_states = []
-        for r, c in [(row-1, col), (row+1, col), (row, col-1), (row, col+1)]:
-            adjacent_state = row_col_to_state(r, c)
-            if adjacent_state is not None:
-                adjacent_states.append(adjacent_state)
-        return adjacent_states
-
-    # BFS to find all states within h distance
-    visited = set()
-    queue = [(current_state, 0)]  # Each element is a tuple (state, distance)
-    while queue:
-        state, distance = queue.pop(0)
-        if distance > h:
-            break
-        visited.add(state)
-        for next_state in get_adjacent_states(state):
-            if next_state not in visited:
-                queue.append((next_state, distance + 1))
-
-    return list(visited)
-
-# Function to extract observations from DFA content
-def extract_observations(dfa_content):
-    observations = set(re.findall(r'\((.*?)\)', dfa_content))
-    return observations
 
 def compute_commit_states(phi, dot_file=None, fmt="pdf"):
     """
@@ -167,61 +92,6 @@ def compute_commit_states(phi, dot_file=None, fmt="pdf"):
     return commit_states
 
 
-
-
-
-
-def generate_product_automaton22(nodes, edges, dfa_states, dfa_transitions,
-                                 node_labels, atomic_props):
-    """
-    Build the product automaton (grid x DFA).
-
-    Observation strings are generated using `atomic_props`, which must be the
-    DFA's own AP ordering, so that every generated string matches a DFA edge.
-    """
-
-    # --- Build DFA dictionary for fast lookup ---
-    dfa_dict = {}
-    for q, obs_list, q_next in dfa_transitions:
-        for formula in obs_list:  # allow multiple formulas
-            dfa_dict[(q, formula)] = q_next
-
-    # --- Build adjacency dict from edge list ---
-    adj = {int(v): [] for v in nodes.flatten()}
-    for u, v in edges:
-        adj[int(u)].append(int(v))
-        adj[int(v)].append(int(u))  # if undirected
-
-    # --- Enumerate all product nodes ---
-    product_nodes = [(int(v), q) for v in nodes.flatten() for q in dfa_states]
-
-    # --- Build product transitions ---
-    transitions = {pn: set() for pn in product_nodes}  # use set to remove duplicates
-
-    for v in nodes.flatten():
-        v = int(v)
-        if v not in adj:
-            continue
-        for v_next in adj[v]:
-            obs = _obs_formula(node_labels.get(v_next, set()), atomic_props)
-            for q in dfa_states:
-                if (q, obs) in dfa_dict:
-                    transitions[(v, q)].add((v_next, dfa_dict[(q, obs)]))
-
-    # Convert sets to lists for output
-    for k in transitions:
-        transitions[k] = list(transitions[k])
-
-    # --- Build NetworkX graph ---
-    product_graph = nx.DiGraph()
-    product_graph.add_nodes_from(product_nodes)
-    for src, dst_list in transitions.items():
-        for dst in dst_list:
-            product_graph.add_edge(src, dst)
-
-    return product_graph, transitions, product_nodes, None
-
-
 def prune_dfa_transitions_single_ap_only(dfa_transitions, atomic_props):
     """
     Filters DFA transitions to keep only those where exactly one atomic proposition is True.
@@ -247,7 +117,6 @@ def prune_dfa_transitions_single_ap_only(dfa_transitions, atomic_props):
                 pruned_transitions.append((current_state, [cond], next_state))
 
     return pruned_transitions
-
 
 
 def compute_dfa_distances_to_accepting(dfa_states, dfa_transitions, accepting_states):
@@ -299,271 +168,6 @@ def compute_dfa_distances_to_accepting(dfa_states, dfa_transitions, accepting_st
     return dfa_distances
 
 
-
-def get_states_within_h_distance_with_diagonals(m, n, current_physical_state, h):
-    """
-    Get all grid states within Chebyshev distance h (diagonals allowed).
-
-    Parameters
-    ----------
-    m, n : int
-        Grid size (m rows, n columns)
-    current_physical_state : int or tuple
-        Either linear index or (row, col)
-    h : int
-        Distance threshold
-
-    Returns
-    -------
-    neighbors : set
-        Set of physical states (same format as input)
-    """
-
-    # Convert to (row, col) if needed
-    if isinstance(current_physical_state, int):
-        r0 = current_physical_state // n
-        c0 = current_physical_state % n
-        return_as_index = True
-    else:
-        r0, c0 = current_physical_state
-        return_as_index = False
-
-    neighbors = set()
-
-    for r in range(max(0, r0 - h), min(m, r0 + h + 1)):
-        for c in range(max(0, c0 - h), min(n, c0 + h + 1)):
-            # Chebyshev distance
-            if max(abs(r - r0), abs(c - c0)) <= h:
-                if return_as_index:
-                    neighbors.add(r * n + c)
-                else:
-                    neighbors.add((r, c))
-
-    return neighbors
-
-
-
-def find_new_physical_nodes_edges(visited, product_nodes, adj_matrix, product_graph):
-    """
-    Find newly discovered product nodes and edges from unvisited states.
-
-    Parameters
-    ----------
-    visited : set
-        Visited product states (v, q)
-    product_nodes : list
-        All product states
-    adj_matrix : np.ndarray
-        Product adjacency matrix
-    product_graph : nx.DiGraph
-        Product graph
-
-    Returns
-    -------
-    new_nodes : set
-        Newly discovered product states
-    new_edges : set
-        Newly discovered edges (u, v)
-    """
-
-    new_nodes = set()
-    new_edges = set()
-
-    node_to_idx = {node: i for i, node in enumerate(product_nodes)}
-
-    for u in visited:
-        if u not in node_to_idx:
-            continue
-
-        i = node_to_idx[u]
-        successors = product_graph.successors(u)
-
-        for v in successors:
-            if v not in visited:
-                new_nodes.add(v)
-                new_edges.add((u, v))
-
-    return new_nodes, new_edges
-
-
-
-
-def find_shortest_path_to_accepting(current_product_state, accepting_dfa_states, transitions):
-    """
-    Find the shortest path from current product state to any accepting DFA state.
-
-    Parameters
-    ----------
-    current_product_state : tuple
-        (physical_state, dfa_state)
-    accepting_dfa_states : set
-        Accepting DFA states (e.g., {'accept_all'})
-    transitions : dict
-        Product transitions: (v, q) -> list of (v', q')
-
-    Returns
-    -------
-    path : list or None
-        List of product states forming the path, or None if unreachable
-    """
-
-    queue = deque()
-    queue.append(current_product_state)
-
-    parent = {current_product_state: None}
-    visited = set([current_product_state])
-
-    while queue:
-        current = queue.popleft()
-        _, q = current
-
-        # Check acceptance
-        if q in accepting_dfa_states:
-            # Reconstruct path
-            path = []
-            while current is not None:
-                path.append(current)
-                current = parent[current]
-            return path[::-1]
-
-        for nxt in transitions.get(current, []):
-            if nxt not in visited:
-                visited.add(nxt)
-                parent[nxt] = current
-                queue.append(nxt)
-
-    return None
-
-
-
-def detect_frontiers_e(n, m, visited, unknown):
-    """
-    Frontier cells are VISITED cells that are 4-connected
-    to at least one UNKNOWN cell.
-    """
-
-    frontiers = set()
-
-    for v in visited:
-        r = v // m
-        c = v % m
-
-        neighbors = [
-            (r - 1, c),
-            (r + 1, c),
-            (r, c - 1),
-            (r, c + 1)
-        ]
-
-        for rr, cc in neighbors:
-            if 0 <= rr < n and 0 <= cc < m:
-                u = rr * m + cc
-                if u in unknown:
-                    frontiers.add(v)   # <-- ADD THE VISITED CELL
-                    break              # no need to check other neighbors
-
-    return frontiers
-
-
-
-def normalize_dfa_transitions(dfa_transitions):
-    """
-    Ensures DFA states are integers everywhere.
-    """
-    normalized = {}
-    for s, trans in dfa_transitions.items():
-        s = int(s)
-        normalized[s] = {}
-        for ap, nxt in trans.items():
-            normalized[s][ap] = int(nxt)
-    return normalized
-
-
-
-def build_product_graph(n, m, dfa_transitions, node_labels):
-    """
-    Builds the product automaton graph safely.
-    """
-    G = nx.DiGraph()
-
-    grid_states = range(n * m)
-
-    for x in grid_states:
-        aps = node_labels[x]
-
-        for q, trans in dfa_transitions.items():
-            q = int(q)
-            s = (x, q)
-            G.add_node(s)
-
-            for ap in aps:
-                if ap in trans:
-                    q_next = trans[ap]
-                    s_next = (x, q_next)
-                    G.add_edge(s, s_next, weight=1)
-
-    return G
-
-
-
-
-def compute_frontier_value(
-    x, product_graph, start_cell, start_dfa_state, accepting_states,
-    commit_states, trash_state, delta_phi, I_x, X_size, dfa_distance,
-    alpha1, alpha2, alpha3
-):
-    """
-    Compute frontier value V(x) and the trajectory sp that achieves it.
-
-    A frontier cell x appears in the product as one copy (x, q) per DFA state.
-    Every non-trash copy is scored, and the best V over all copies is returned,
-    so a frontier reachable only via a longer but task-advancing detour still
-    gets credit for that detour.
-
-    Returns:
-        Vx: float  (-inf if unreachable / unsafe)
-        sp: list of product states (or None)
-    """
-    start_node = (start_cell, start_dfa_state)
-
-    frontier_nodes = [
-        (cell, q) for (cell, q) in product_graph.nodes()
-        if cell == x and q != trash_state
-    ]
-    if not frontier_nodes:
-        return float('-inf'), None
-
-    best_Vx = float('-inf')
-    best_sp = None
-
-    for target in frontier_nodes:
-        try:
-            sp = nx.shortest_path(product_graph, source=start_node, target=target)
-        except (nx.NetworkXNoPath, nx.NodeNotFound):
-            continue
-
-        q0 = sp[0][1]
-        qf = sp[-1][1]
-        if qf == trash_state:
-            continue
-
-        if qf in commit_states:
-            Omega = -alpha1 * X_size / float(alpha2)
-        else:
-            Omega = delta_phi(q0, qf, dfa_distance)
-
-        Wp = len(sp) - 1
-        if Wp == 0:
-            Wp = 1
-
-        Vx = (alpha1 * I_x + alpha2 * Omega) / (Wp ** alpha3)
-        if Vx > best_Vx:
-            best_Vx = Vx
-            best_sp = sp
-
-    return best_Vx, best_sp
-
-
 def delta_phi(q_start, q_final, dfa_distances):
     if q_start not in dfa_distances or q_final not in dfa_distances:
         return float('-inf')
@@ -575,7 +179,6 @@ def delta_phi(q_start, q_final, dfa_distances):
         return float('-inf')
 
     return d0 - df
-
 
 
 def get_next_dfa_state(current_dfa_state, node_label, dfa_transitions, atomic_props):
@@ -682,23 +285,6 @@ def extract_dfa_transitions_with_trash_expanded(formula):
     return expanded_transitions, initial_state_name, trash_states_set
 
 
-
-def extract_atomic_props(formula):
-    # Match sequences of letters (assume atomic props are alphabetic)
-    # and exclude boolean operators and keywords
-    tokens = re.findall(r'\b[a-zA-Z_][a-zA-Z0-9_]*\b', formula)
-
-    # Common LTL keywords and operators to exclude
-    keywords = {
-        'X', 'G', 'F', 'U', 'R', 'W', 'M', '&&', '||', '!', 'true', 'false',
-        'True', 'False', 'not', 'and', 'or'
-    }
-
-    # Filter out keywords, keep only propositions
-    atomic_props = sorted(set(tok for tok in tokens if tok not in keywords))
-    return atomic_props
-
-
 def extract_atomic_props_from_dfa(dfa_transitions):
     """
     Extract atomic propositions in the exact order used by the DFA's own
@@ -728,3 +314,227 @@ def _obs_formula(label_set, atomic_props):
     if not atomic_props:
         return 'true'
     return ' && '.join(ap if ap in label_set else f"!{ap}" for ap in atomic_props)
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Product automaton P = T x A over a graph (paper Def. 8)
+# ══════════════════════════════════════════════════════════════════════════════
+def build_dfa_table(dfa_transitions):
+    """(q, observation string) -> q'. Built once per formula."""
+    table = {}
+    for q, obs_list, q_next in dfa_transitions:
+        for formula in obs_list:
+            table[(q, formula)] = q_next
+    return table
+
+
+def build_product_automaton(G, ts_states, dfa_states, dfa_table, labels, atomic_props):
+    """Product P = T x A over ts_states (Def. 8: ts_states = X_k), edge weights from G."""
+    ts = sorted(ts_states)
+    ts_set = set(ts)
+    P = nx.DiGraph()
+    for v in ts:
+        for q in dfa_states:
+            P.add_node((v, q))
+    for v in ts:
+        succ = {}
+        for v2 in G.successors(v):
+            if v2 not in ts_set:
+                continue
+            obs = _obs_formula(labels.get(v2, set()), atomic_props)
+            w = G[v][v2].get('weight', 1)
+            for q in dfa_states:
+                q2 = dfa_table.get((q, obs))
+                if q2 is not None:
+                    succ.setdefault(q, []).append(((v2, q2), w))
+        for q in dfa_states:
+            for dst, w in sorted(succ.get(q, [])):
+                P.add_edge((v, q), dst, weight=w)
+    return P
+
+
+def path_to_accepting(P, start, accepting_states, weighted=True):
+    """Alg. 1 line 17: min-weight (or fewest-hop) path from `start` to F_a, or None."""
+    if start not in P:
+        return None
+    if weighted:
+        dist, paths = nx.single_source_dijkstra(P, start, weight='weight')
+        goals = [s for s in dist if s[1] in accepting_states]
+        if not goals:
+            return None
+        best = min(goals, key=lambda s: (dist[s], s))
+        return paths[best]
+    # BFS
+    parent = {start: None}
+    queue = deque([start])
+    while queue:
+        cur = queue.popleft()
+        if cur[1] in accepting_states:
+            path = []
+            while cur is not None:
+                path.append(cur)
+                cur = parent[cur]
+            return path[::-1]
+        for nxt in P.successors(cur):
+            if nxt not in parent:
+                parent[nxt] = cur
+                queue.append(nxt)
+    return None
+
+
+def omega(q0, qf, commit_states, trash_state, n_states, dfa_distances, alpha1, alpha2):
+    """Task progress metric Omega(s_p), Eq. (2)."""
+    if qf == trash_state:
+        return float('-inf')
+    if qf in commit_states:
+        return -alpha1 * n_states / float(alpha2)
+    return delta_phi(q0, qf, dfa_distances)
+
+
+def frontier_values(P, start, frontier_list, info_gain, dfa_states, commit_states,
+                    trash_state, n_states, dfa_distances, alpha1, alpha2, alpha3,
+                    weighted=True):
+    """V(x) (Eq. 3), max over copies (x, q), q != trash. Returns {x: (V, s_p or None)}."""
+    q0 = start[1]
+    if weighted:
+        dist, paths = (nx.single_source_dijkstra(P, start, weight='weight')
+                       if start in P else ({}, {}))
+    out = {}
+    for x in frontier_list:
+        best_v, best_sp = float('-inf'), None
+        for q in dfa_states:
+            target = (x, q)
+            if q == trash_state or target not in P:
+                continue
+            if weighted:
+                if target not in dist:
+                    continue
+                sp, wp = paths[target], dist[target]
+            else:
+                try:
+                    sp = nx.shortest_path(P, source=start, target=target)
+                except (nx.NetworkXNoPath, nx.NodeNotFound):
+                    continue
+                wp = len(sp) - 1
+            qf = sp[-1][1]
+            om = omega(q0, qf, commit_states, trash_state, n_states, dfa_distances, alpha1, alpha2)
+            if wp == 0:
+                wp = 1
+            v = (alpha1 * info_gain[x] + alpha2 * om) / (wp ** alpha3)
+            if v > best_v:
+                best_v, best_sp = v, sp
+        out[x] = (best_v, best_sp)
+    return out
+
+
+# ══════════════════════════════════════════════════════════════════════════════
+# Incremental product (known_only + weighted)
+# ══════════════════════════════════════════════════════════════════════════════
+class IncrementalProduct:
+    """P = T x A over X_k (Def. 8), extended as X_k grows."""
+
+    def __init__(self, G, dfa_states, dfa_table, atomic_props):
+        self.G, self.Q, self.table, self.aps = G, dfa_states, dfa_table, atomic_props
+        self.known = set()
+        self.obs = {}
+        self.succ = {}
+
+    def _add_edges(self, u, v, w):
+        o = self.obs[v]
+        for q in self.Q:
+            q2 = self.table.get((q, o))
+            if q2 is not None:
+                self.succ[(u, q)].append(((v, q2), w))
+
+    def add(self, new_nodes, labels):
+        new = [v for v in sorted(new_nodes) if v not in self.known]
+        if not new:
+            return
+        self.known.update(new)
+        new_set = set(new)
+        touched = set()
+        for v in new:
+            self.obs[v] = _obs_formula(labels.get(v, set()), self.aps)
+            for q in self.Q:
+                self.succ[(v, q)] = []
+        for v in new:
+            for v2 in self.G.successors(v):              # new -> known
+                if v2 in self.known:
+                    self._add_edges(v, v2, self.G[v][v2].get('weight', 1))
+            touched.add(v)
+            for u in self.G.predecessors(v):              # old known -> new
+                if u in self.known and u not in new_set:
+                    self._add_edges(u, v, self.G[u][v].get('weight', 1))
+                    touched.add(u)
+        for u in touched:
+            for q in self.Q:
+                self.succ[(u, q)].sort()
+
+    def remove(self, nodes, edges=()):
+        """Drop removed nodes and edges (hidden obstacles)."""
+        nodes = set(nodes) & self.known
+        rm_e = set(edges)
+        if not nodes and not rm_e:
+            return
+        for v in nodes:
+            for q in self.Q:
+                self.succ.pop((v, q), None)
+            self.obs.pop(v, None)
+        self.known -= nodes
+        for (u, q), lst in self.succ.items():
+            if any(t[0][0] in nodes or (u, t[0][0]) in rm_e for t in lst):
+                self.succ[(u, q)] = [t for t in lst if t[0][0] not in nodes and (u, t[0][0]) not in rm_e]
+
+    def __contains__(self, s):
+        return s in self.succ
+
+
+def dijkstra(succ, start):
+    """Dijkstra on {state: [(state', w), ...]}. Returns (dist, parent)."""
+    from heapq import heappush, heappop
+    from itertools import count
+    dist, seen, parent = {}, {start: 0}, {start: None}
+    c = count()
+    fringe = [(0, next(c), start)]
+    while fringe:
+        d, _, v = heappop(fringe)
+        if v in dist:
+            continue
+        dist[v] = d
+        for u, w in succ.get(v, ()):
+            vu = d + w
+            if u in dist:
+                continue
+            if u not in seen or vu < seen[u]:
+                seen[u] = vu
+                parent[u] = v
+                heappush(fringe, (vu, next(c), u))
+    return dist, parent
+
+
+def path_from_parent(parent, target):
+    path = []
+    while target is not None:
+        path.append(target)
+        target = parent[target]
+    return path[::-1]
+
+
+def frontier_values_fast(dist, parent, start, frontier_list, info_gain, dfa_states,
+                         commit_states, trash_state, n_states, dfa_distances,
+                         alpha1, alpha2, alpha3):
+    """frontier_values(weighted=True) from a precomputed Dijkstra result."""
+    q0 = start[1]
+    out = {}
+    for x in frontier_list:
+        best_v, best_t = float('-inf'), None
+        for q in dfa_states:
+            t = (x, q)
+            if q == trash_state or t not in dist:
+                continue
+            om = omega(q0, q, commit_states, trash_state, n_states, dfa_distances, alpha1, alpha2)
+            wp = dist[t] or 1
+            v = (alpha1 * info_gain[x] + alpha2 * om) / (wp ** alpha3)
+            if v > best_v:
+                best_v, best_t = v, t
+        out[x] = (best_v, path_from_parent(parent, best_t) if best_t is not None else None)
+    return out
